@@ -16,7 +16,7 @@ def test_projectile_stays_above_ground_and_drag_matters():
     ref = reference_solution(p, t)
     assert ref[:, 1].min() >= 0.0
     assert ref[-1, 1] > 1.0, "choose T so the projectile is clearly airborne at the end"
-    # drag must reduce the range compared with the vacuum parabola
+    # drag shortens the range
     vacuum_x = p.vx0 * p.T
     assert ref[-1, 0] < vacuum_x * 0.8
 
@@ -62,5 +62,5 @@ def test_fdm_converge_with_refinement_and_are_stable():
     assert ftcs_errors[0] > ftcs_errors[1] > ftcs_errors[2]
     assert cn_errors[0] > cn_errors[1] > cn_errors[2]
     assert ftcs(p, 41)["r"] <= 0.5
-    # second-order behaviour: halving dx cuts the error by roughly 4
+    # halving dx cuts the error by about 4
     assert 3.0 < ftcs_errors[1] / ftcs_errors[2] < 5.5

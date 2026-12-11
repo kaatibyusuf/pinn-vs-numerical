@@ -16,10 +16,7 @@ from .pinn_projectile import train_projectile
 from .projectile import (ProjectileParams, projectile_metrics, reference_solution, rk4, scipy_rk45)
 from .utils import add_noise, median_time
 
-# ----------------------------------------------------------------------------------------------------------------
-# Profiles. "quick" finishes in about 20 CPU-minutes and is meant for checking the pipeline; "full" is the
-# configuration for the manuscript (run it on Colab / a GPU runtime or overnight on a laptop).
-# ----------------------------------------------------------------------------------------------------------------
+# Profiles: "quick" checks the pipeline, "full" is the manuscript configuration
 PROFILES = {
     "smoke": {  # seconds-long run used only to test that code and notebooks execute; numbers are meaningless
         "projectile": dict(adam=30, lbfgs=0, seeds=1, noise_seeds=1, log_every=10,
@@ -50,9 +47,7 @@ def _hist_key(prefix: str, **kw) -> str:
     return prefix + "|" + "|".join(f"{k}={v}" for k, v in kw.items())
 
 
-# ================================================================================================================
 # Projectile
-# ================================================================================================================
 def projectile_grid(p: ProjectileParams) -> np.ndarray:
     return np.linspace(0.0, p.T, 201)
 
@@ -106,7 +101,7 @@ def projectile_noisy(cfg: dict, device: str | None, store: dict, histories: dict
             rng = np.random.default_rng(10_000 * (pct + 1) + ns)
             noisy = np.stack([add_noise(clean_obs[:, j], pct, rng) for j in range(2)], axis=1)
             base = dict(system="projectile", noise_pct=pct, noise_seed=ns)
-            # The data-only baselines also receive the known launch position (0, 0) at t = 0.
+            # known launch position (0, 0) at t = 0 for the data-only baselines
             t_aug = np.concatenate([[0.0], t_obs])
             pos_aug = np.vstack([[0.0, 0.0], noisy])
 
@@ -172,9 +167,7 @@ def projectile_hyper(cfg: dict, device: str | None, histories: dict) -> list[dic
     return rows
 
 
-# ================================================================================================================
 # Heat conduction
-# ================================================================================================================
 def heat_grid(p: HeatParams) -> tuple[np.ndarray, np.ndarray]:
     return np.linspace(0.0, 1.0, 101), snapshot_times(p)
 
@@ -238,7 +231,7 @@ def heat_noisy(cfg: dict, device: str | None, store: dict, histories: dict) -> l
             if ns == 0:
                 store[f"pinn_{pct}"] = model.predict_grid(x, t)
 
-            # Data-only network; it also receives the known initial and boundary conditions as ordinary samples.
+            # data-only network with initial and boundary values as samples
             model, res = train_heat(p, activation="tanh", adam_epochs=cfg["adam"], lbfgs_iters=cfg["lbfgs"],
                                     use_physics=False, data=data, seed=ns, device=device,
                                     log_every=cfg["log_every"], **arch)
@@ -247,7 +240,7 @@ def heat_noisy(cfg: dict, device: str | None, store: dict, histories: dict) -> l
             if ns == 0:
                 store[f"nn_{pct}"] = model.predict_grid(x, t)
 
-            # Bicubic interpolation on the tensor grid of sensors, extended with the exact boundary/initial values.
+            # bicubic interpolation with boundary and initial values
             t0 = time.perf_counter()
             gx = np.concatenate([[0.0], sensors_x, [1.0]])
             gt = np.concatenate([[0.0], times])

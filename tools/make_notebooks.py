@@ -4,12 +4,12 @@ from pathlib import Path
 
 import nbformat as nbf
 
-SETUP = '''# --- Setup (works locally and on Google Colab) ---
+SETUP = '''# Setup
 import os, sys, subprocess
-REPO_URL = "https://github.com/kaatibyusuf/pinn-vs-numerical"   # TODO: replace once you have pushed the repository
+REPO_URL = "https://github.com/kaatibyusuf/pinn-vs-numerical"
 if not os.path.exists("pinnlab"):
     if os.path.exists("../pinnlab"):
-        os.chdir("..")                                                # running from notebooks/ inside the repo
+        os.chdir("..")
     else:
         subprocess.run(["git", "clone", REPO_URL, "pinn-vs-numerical"], check=True)
         os.chdir("pinn-vs-numerical")
@@ -20,7 +20,7 @@ from IPython.display import Image, display
 from pinnlab import experiments as ex
 from pinnlab import plots
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-PROFILE = "quick"      # "quick" (about 10 min) checks everything; switch to "full" for the numbers in the paper
+PROFILE = "quick"   # "quick" or "full"
 print("device:", DEVICE, "| profile:", PROFILE)'''
 
 
@@ -36,10 +36,9 @@ md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
 projectile = nb([
     md("# 01 - Damped projectile motion: PINN vs Runge-Kutta\n\n"
        "ODE system with quadratic air drag: `dvx/dt = -k|v|vx`, `dvy/dt = -g - k|v|vy`. "
-       "The classical baseline is Runge-Kutta (own RK4 and SciPy RK45); the reference is SciPy DOP853 at 1e-12 tolerance.\n\n"
-       "Runtime: Runtime > Change runtime type > T4 GPU is optional; these networks are small and run well on CPU."),
+       "The classical baseline is Runge-Kutta (own RK4 and SciPy RK45); the reference is SciPy DOP853 at 1e-12 tolerance."),
     code(SETUP),
-    md("## 1. Clean-data comparison (objective 3: accuracy and time)"),
+    md("## 1. Clean-data comparison"),
     code('cfg = ex.PROFILES[PROFILE]["projectile"]\nstore, hist = {}, {}\n'
          'clean = pd.DataFrame(ex.projectile_clean(cfg, DEVICE, store, hist))\n'
          'clean[["method", "setting", "mse_pos", "rel_l2_pos", "time_s", "inference_s"]]'),
@@ -49,7 +48,7 @@ projectile = nb([
          'display(Image(str(plots.projectile_trajectory(sol, fig / "projectile_trajectory.png"))))\n'
          'display(Image(str(plots.accuracy_vs_time(clean, "rel_l2_pos", fig / "projectile_accuracy_time.png", "Projectile: accuracy versus time"))))\n'
          'display(Image(str(plots.convergence_curves(hist, "projectile_clean|method=PINN", fig / "projectile_convergence.png", "PINN training convergence"))))'),
-    md("## 2. Noisy sensors: 5 % and 10 % Gaussian noise (objective 3: robustness)"),
+    md("## 2. Noisy sensors: 5 % and 10 % Gaussian noise"),
     code('store_n = {}\nnoisy = pd.DataFrame(ex.projectile_noisy(cfg, DEVICE, store_n, hist))\n'
          'noisy.groupby(["noise_pct", "method"])["rel_l2_pos"].agg(["mean", "std"]).round(5)'),
     code('display(Image(str(plots.noise_summary(noisy, "rel_l2_pos", fig / "projectile_noise.png", "Projectile: error versus sensor noise"))))\n'
@@ -84,10 +83,8 @@ heat = nb([
 ])
 
 hyper = nb([
-    md("# 03 - Hyper-parameter study (objective 4)\n\n"
-       "How do depth, activation function (Tanh vs ReLU) and collocation-point density affect PINN accuracy and training stability?\n\n"
-       "Note on ReLU: its second derivative is zero almost everywhere, so a ReLU network cannot represent the diffusion term "
-       "`u_xx` of the heat equation. The experiment tests whether that theoretical limit shows up in practice."),
+    md("# 03 - Hyper-parameter study\n\n"
+       "Effect of depth, activation (tanh, ReLU) and collocation points on PINN accuracy."),
     code(SETUP),
     code('rows_p = ex.projectile_hyper(ex.PROFILES[PROFILE]["projectile"], DEVICE, {})\n'
          'rows_h = ex.heat_hyper(ex.PROFILES[PROFILE]["heat"], DEVICE, {})\n'

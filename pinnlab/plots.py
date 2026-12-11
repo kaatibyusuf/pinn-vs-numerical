@@ -52,9 +52,7 @@ def _legend(ax, **kw):
     return ax.legend(frameon=False, fontsize=8, labelcolor=INK, **kw)
 
 
-# ----------------------------------------------------------------------------------------------------------------
 # Shared figures
-# ----------------------------------------------------------------------------------------------------------------
 def accuracy_vs_time(df: pd.DataFrame, metric: str, path: Path, title: str):
     """Accuracy/cost trade-off. x = seconds to obtain the solution (solve or train), y = relative L2 error."""
     fig, ax = plt.subplots(figsize=(6.4, 4.0))
@@ -126,9 +124,7 @@ def hyper_summary(df: pd.DataFrame, metric: str, path: Path, title: str):
     return _save(fig, path)
 
 
-# ----------------------------------------------------------------------------------------------------------------
 # Projectile
-# ----------------------------------------------------------------------------------------------------------------
 def projectile_trajectory(sol: dict, path: Path):
     t, ref, pinn = sol["t"], sol["ref"], sol["pinn"]
     t_rk, s_rk = sol["rk4_10__a"], sol["rk4_10__b"]
@@ -170,9 +166,7 @@ def projectile_noisy_fit(sol: dict, pct: int, path: Path):
     return _save(fig, path)
 
 
-# ----------------------------------------------------------------------------------------------------------------
 # Heat
-# ----------------------------------------------------------------------------------------------------------------
 def heat_fields(sol: dict, path: Path):
     x, t, ref, pinn = sol["x"], sol["t"], sol["ref"], sol["pinn"]
     fig, axes = plt.subplots(1, 3, figsize=(11.0, 3.8), layout="constrained")
@@ -258,9 +252,7 @@ def heat_noisy_fit(sol: dict, pct: int, path: Path):
     return _save(fig, path)
 
 
-# ----------------------------------------------------------------------------------------------------------------
 # Driver
-# ----------------------------------------------------------------------------------------------------------------
 def make_all(results_dir: str | Path, figures_dir: str | Path | None = None) -> list[Path]:
     rd = Path(results_dir)
     fd = Path(figures_dir) if figures_dir else rd / "figures"
