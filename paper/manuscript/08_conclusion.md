@@ -1,0 +1,7 @@
+# Conclusion
+
+This study compared a PINN with Runge–Kutta and finite-difference solvers on a damped projectile and on one-dimensional heat conduction. On clean problems with a known equation, the classical solvers were faster and, at comparable cost, more accurate: the PINN reached mean relative errors of $3.8\times10^{-4}$ and $4.5\times10^{-4}$ after about one and three minutes of training, while classical solvers reached similar or better accuracy in milliseconds. With sparse sensor data containing 5% or 10% noise, the PINN was more accurate than a data-only network and than numerical interpolation in every noise draw, which shows the benefit of including the governing equation. The activation function determined whether training worked at all: $\tanh$ networks succeeded in all runs, and ReLU networks failed on every heat run, a pattern that matches the zero second derivative of a ReLU network. For well-posed forward problems of this kind the classical solvers are the sensible default, and the PINN becomes attractive when the available information is a small set of noisy measurements and a trusted equation. Tuning the PINN, harder equations and other noise models remain to be studied.
+
+# Data and code availability {.unnumbered}
+
+The code, the Jupyter notebooks that reproduce every experiment, and the raw result files are available at <https://github.com/kaatibyusuf/pinn-vs-numerical>.

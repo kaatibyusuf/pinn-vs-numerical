@@ -1,0 +1,35 @@
+\begin{table}[t]
+\caption{Projectile: PINN hyper-parameter study. A run fails when its relative $L_2$ error exceeds 5\%.}
+\label{tab:hyper_projectile}
+\centering\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Activation & Layers & Colloc. & Median err. & Worst err. & Failed & Train (s) \\
+\midrule
+relu & 2 & 50 & 7.44e-03 & 2.27e-02 & 0/3 & 34.0 \\
+relu & 2 & 100 & 2.41e-02 & 3.24e-02 & 0/3 & 35.5 \\
+relu & 2 & 200 & 5.79e-02 & 1.42e-01 & 2/3 & 37.3 \\
+relu & 2 & 500 & 5.46e-02 & 1.36e-01 & 2/3 & 42.6 \\
+relu & 4 & 50 & 9.23e-03 & 1.13e-02 & 0/3 & 47.8 \\
+relu & 4 & 100 & 4.92e-03 & 1.86e-02 & 0/3 & 49.5 \\
+relu & 4 & 200 & 3.86e-03 & 2.24e-02 & 0/3 & 53.8 \\
+relu & 4 & 500 & 2.83e-03 & 6.28e-03 & 0/3 & 64.1 \\
+relu & 6 & 50 & 2.63e-03 & 6.14e-03 & 0/3 & 60.9 \\
+relu & 6 & 100 & 4.94e-03 & 4.12e-02 & 0/3 & 64.4 \\
+relu & 6 & 200 & 4.68e-03 & 6.17e-03 & 0/3 & 69.9 \\
+relu & 6 & 500 & 4.01e-03 & 5.70e-03 & 0/3 & 86.8 \\
+tanh & 2 & 50 & 2.22e-04 & 2.48e-04 & 0/3 & 36.3 \\
+tanh & 2 & 100 & 2.90e-04 & 4.18e-04 & 0/3 & 37.6 \\
+tanh & 2 & 200 & 1.83e-04 & 2.78e-04 & 0/3 & 40.6 \\
+tanh & 2 & 500 & 1.72e-04 & 2.78e-04 & 0/3 & 47.5 \\
+tanh & 4 & 50 & 3.28e-04 & 6.39e-04 & 0/3 & 50.1 \\
+tanh & 4 & 100 & 2.99e-04 & 6.38e-04 & 0/3 & 52.5 \\
+tanh & 4 & 200 & 1.55e-04 & 2.83e-04 & 0/3 & 57.6 \\
+tanh & 4 & 500 & 1.43e-04 & 2.76e-04 & 0/3 & 71.4 \\
+tanh & 6 & 50 & 3.83e-04 & 3.91e-04 & 0/3 & 63.0 \\
+tanh & 6 & 100 & 3.51e-04 & 4.65e-04 & 0/3 & 67.1 \\
+tanh & 6 & 200 & 2.65e-04 & 3.59e-04 & 0/3 & 74.2 \\
+tanh & 6 & 500 & 3.60e-04 & 5.25e-04 & 0/3 & 94.7 \\
+\bottomrule
+\end{tabular}
+\end{table}

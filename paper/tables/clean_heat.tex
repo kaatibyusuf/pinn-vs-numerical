@@ -1,0 +1,20 @@
+\begin{table}[t]
+\caption{Heat: clean-data accuracy and cost. MSE in dimensionless; time in seconds.}
+\label{tab:clean_heat}
+\centering\small
+\begin{tabular}{llrrrr}
+\toprule
+Method & Setting & MSE & Rel. $L_2$ & Time (s) & Inference (s) \\
+\midrule
+FDM explicit (FTCS) & nx=11 & 4.31e-07 & 1.91e-03 & 6.23e-04 & -- \\
+FDM explicit (FTCS) & nx=21 & 2.99e-08 & 4.92e-04 & 1.78e-03 & -- \\
+FDM explicit (FTCS) & nx=51 & 7.98e-10 & 7.92e-05 & 1.20e-02 & -- \\
+FDM explicit (FTCS) & nx=101 & 5.05e-11 & 1.98e-05 & 4.48e-02 & -- \\
+FDM Crank-Nicolson & nx=11 & 1.15e-05 & 9.87e-03 & 2.67e-03 & -- \\
+FDM Crank-Nicolson & nx=21 & 6.13e-07 & 2.23e-03 & 2.94e-03 & -- \\
+FDM Crank-Nicolson & nx=51 & 4.29e-09 & 1.84e-04 & 2.95e-03 & -- \\
+FDM Crank-Nicolson & nx=101 & 2.70e-10 & 4.59e-05 & 8.13e-03 & -- \\
+PINN (mean $\pm$ SD over seeds) & 5 seeds & 2.80e-08 & 4.50e-04 $\pm$ 1.38e-04 & 170.8 (train) & 1.06e-02 \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,648 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs,longtable,array,calc,needspace}
+\usepackage[labelfont=bf,labelsep=period,font=small,justification=justified,singlelinecheck=false]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{microtype}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
+\usepackage{setspace}
+\setstretch{1.15}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setkeys{Gin}{width=0.95\linewidth,height=0.45\textheight,keepaspectratio}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcommand{\pandocbounded}[1]{#1}
+\begin{document}
+
+\title{Comparative Evaluation of Physics-Informed Neural Networks and Classical Numerical Solvers for Damped Projectile Motion and One-Dimensional Heat Transfer}
+\author{Abdulsamad Olohuntosin Yusuf \\
+Software Engineering, School of Computing \\ Miva Open University, Abuja, Nigeria \\
+\texttt{y.abdulsamad8404@miva.edu.ng}}
+\date{December 2026}
+\maketitle
+
+\begin{abstract}
+Physics-informed neural networks (PINNs) train a neural network to satisfy a governing differential equation, which lets them solve forward problems without a mesh and combine the equation with measured data. Whether they are preferable to classical numerical solvers on small, well-understood problems is less clear. This paper compares a PyTorch PINN with Runge--Kutta and finite-difference solvers on two benchmark systems that have accurate references: projectile motion with quadratic air drag, an ordinary differential equation, and one-dimensional transient heat conduction, a partial differential equation. The methods are compared on mean squared error and relative \(L^2\) error, on computation time, and on robustness to 5\% and 10\% Gaussian noise on sparse sensor data, where the PINN is set against a data-only neural network and numerical interpolation. A further study varies network depth, activation function and collocation-point density. On the clean problems the PINN reached mean relative errors of \(3.8\times10^{-4}\) (projectile) and \(4.5\times10^{-4}\) (heat) after 59 s and 171 s of training, whereas classical solvers reached similar or better accuracy in milliseconds. With noisy sparse data the PINN had a lower error than the data-only network and the interpolation baselines in every noise draw at 5\% and 10\% noise. All 36 ReLU networks failed on the heat equation, while no \(\tanh\) network failed on either problem. For well-posed forward problems the classical solvers were the better choice, and the PINN was advantageous when only a few noisy measurements were available.
+
+\textbf{Keywords:} physics-informed neural networks; ordinary differential equations; heat equation; Runge--Kutta methods; finite differences; noisy data; scientific machine learning
+\end{abstract}
+
+\hypertarget{introduction}{%
+\section{Introduction}\label{introduction}}
+
+Differential equations describe how physical quantities change in time and space. Two familiar examples are the flight of a projectile that experiences air resistance, which is governed by a system of ordinary differential equations (ODEs), and the diffusion of heat through a solid, which is governed by a partial differential equation (PDE). With quadratic drag the projectile equations are normally integrated numerically, while the heat equation with simple boundary conditions has an exact Fourier-series solution. Together they give one problem of each type for which the true answer is known to high accuracy.
+
+Classical numerical methods are the standard way to solve such problems. Runge--Kutta integrators advance ODEs in time, and finite-difference schemes discretise PDEs on a grid. Their accuracy and stability are well understood, and they are fast on small problems. They also have limits. Each solve needs a choice of step size or grid, each new set of conditions requires a new solve, and the methods cannot use noisy or incomplete measurements directly.
+
+Physics-informed neural networks (PINNs) offer a different route \citep{raissi2019}. A neural network is trained so that its output satisfies the governing equation. The derivatives in the equation are computed exactly by automatic differentiation, so no grid is needed, and measured data can be added to the same training objective. Surveys describe a rapidly growing literature on PINNs for forward and inverse problems \citep{karniadakis2021, cuomo2022}, and libraries exist that make the method easy to apply \citep{lu2021}.
+
+The literature also records difficulties. Training a PINN can fail even for simple equations, and the failures have been traced to the optimisation problem rather than to a lack of expressive power in the network \citep{krishnapriyan2021}. Loss terms that converge at different rates, or whose gradients differ greatly in size, are a documented cause \citep{wang2021, wang2022}. A systematic comparison with the finite element method reported that PINNs did not outperform it in solution time or accuracy in the cases studied \citep{grossmann2024}. For a practitioner the question is therefore not whether a PINN can solve a given problem, but when it is the better tool.
+
+This paper examines that question on two small problems where every error can be measured against a trusted reference. It asks three research questions.
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Clean forward problems.} How do the accuracy and computation time of a PINN compare with Runge--Kutta and finite-difference solvers when the equation and its conditions are known exactly?
+\item
+  \textbf{Noisy, sparse data.} When only a few noisy sensor readings are available, does adding the governing equation make the PINN more accurate than a data-only neural network and than numerical interpolation?
+\item
+  \textbf{Design choices.} How do network depth, activation function and the density of collocation points change the accuracy and the reliability of training?
+\end{enumerate}
+
+The contributions are as follows.
+
+\begin{itemize}
+\tightlist
+\item
+  PyTorch implementations of a PINN for a damped projectile (ODE) and for transient heat conduction (PDE), with the details needed to reproduce them.
+\item
+  Classical baselines whose error behaviour is known: fixed-step RK4, SciPy's adaptive RK45, an explicit finite-difference scheme and the Crank--Nicolson scheme.
+\item
+  A comparison of accuracy, computation time and robustness to 5\% and 10\% sensor noise, using several random seeds for every stochastic method.
+\item
+  A study of depth, activation function and collocation density, including how often training fails.
+\item
+  A public repository with the code, the notebooks and the raw results.
+\end{itemize}
+
+The rest of the paper is organised as follows. Section 2 gives the background on PINNs and on the classical solvers, and Section 3 reviews related work. Section 4 describes the problems, the methods and the experimental protocol. Section 5 reports the results, Section 6 discusses them, and Section 7 lists the limitations of the study. Section 8 concludes.
+
+\hypertarget{background}{%
+\section{Background}\label{background}}
+
+\hypertarget{physics-informed-neural-networks}{%
+\subsection{Physics-informed neural networks}\label{physics-informed-neural-networks}}
+
+Consider a differential equation written as \(\mathcal{N}[u](z) = 0\) for \(z\) in a domain \(\Omega\), with initial and boundary conditions \(\mathcal{B}[u](z) = 0\) on the boundary of the space--time domain. For an ODE the coordinate \(z\) is time \(t\). For a PDE in one space dimension it is the pair \((x, t)\). A PINN represents the unknown solution by a fully connected network \(u_\theta(z)\) with parameters \(\theta\). Because \(u_\theta\) is differentiable with respect to its input, automatic differentiation \citep{baydin2018} gives the exact derivatives of the network output, and the equation residual
+
+\[ r_\theta(z) = \mathcal{N}[u_\theta](z) \]
+
+can be evaluated at any point. The network is trained to make the residual small at a set of \(N_r\) collocation points \(z_i\) and to satisfy the initial and boundary conditions at \(N_b\) points \(z_j\). If measurements \(\hat{u}_k\) are available at \(N_d\) points \(z_k\), a data term is added:
+
+\[ \mathcal{L}(\theta) = \frac{w_r}{N_r}\sum_{i=1}^{N_r} \lvert r_\theta(z_i)\rvert^2 + \frac{w_b}{N_b}\sum_{j=1}^{N_b} \lvert \mathcal{B}[u_\theta](z_j)\rvert^2 + \frac{w_d}{N_d}\sum_{k=1}^{N_d} \lvert u_\theta(z_k) - \hat{u}_k\rvert^2 . \]
+
+The conditions enter as penalty terms, so they are satisfied only approximately; this is the soft-constraint formulation. Figure 1 shows the structure of the training loop.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth,height=\textheight]{figures/fig_pinn_schematic.png}
+\caption{Training loop of a physics-informed neural network. The network maps the coordinates to the solution. Automatic differentiation provides the derivatives needed for the equation residual, and the weighted loss combines the residual, the initial and boundary conditions and, when available, sensor data. An optimiser updates the network parameters.}
+\end{figure}
+
+The weights \(w_r\), \(w_b\) and \(w_d\) set the balance between the terms. When the terms differ in scale or converge at different speeds, training can stall at a poor solution \citep{wang2021, wang2022}. The choice of activation function matters for a second reason. A residual that contains a second derivative, such as the diffusion term in the heat equation, needs a network whose second derivative is informative. A network built from ReLU units is piecewise linear, so its second derivative with respect to the input is zero wherever it exists, and the diffusion term then gives no useful training signal. Smooth activations such as \(\tanh\) do not have this problem. Section 5 tests whether this difference appears in practice.
+
+\hypertarget{classical-solvers}{%
+\subsection{Classical solvers}\label{classical-solvers}}
+
+For an ODE \(\dot{s} = f(s)\) the classical fourth-order Runge--Kutta method (RK4) advances the state with four evaluations of \(f\) per step of size \(h\) and has a global error that scales as \(h^4\). Adaptive embedded pairs, such as the Dormand--Prince 5(4) pair used by SciPy's RK45 \citep{dormand1980}, estimate the local error at each step and adjust the step size to meet a requested relative tolerance (rtol) and absolute tolerance (atol).
+
+For the heat equation \(u_t = \alpha u_{xx}\) on a grid with spacing \(\Delta x\) and time step \(\Delta t\), let \(r = \alpha\,\Delta t/\Delta x^2\). The explicit forward-time centred-space scheme (FTCS) updates each interior node by
+
+\[ u_j^{n+1} = u_j^{n} + r\left(u_{j+1}^{n} - 2u_j^{n} + u_{j-1}^{n}\right). \]
+
+It is first-order accurate in time and second-order in space, and it is stable only when \(r \le 1/2\). The Crank--Nicolson scheme \citep{crank1947} averages the explicit and implicit updates. It is second-order accurate in time and space and is stable for any time step, at the price of solving a tridiagonal linear system at every step.
+
+\hypertarget{related-work}{%
+\section{Related work}\label{related-work}}
+
+\textbf{Foundations and surveys.} Raissi, Perdikaris and Karniadakis introduced the PINN framework for forward and inverse problems involving nonlinear PDEs and demonstrated it on problems in fluid mechanics, quantum mechanics and reaction--diffusion systems \citep{raissi2019}. Karniadakis and co-authors review the wider field of physics-informed machine learning and state that new frameworks and standardised benchmarks are needed \citep{karniadakis2021}. Cuomo and co-authors survey the many PINN variants and the open theoretical questions \citep{cuomo2022}. DeepXDE provides a general-purpose library for PINNs and includes a pedagogical comparison with a finite element method \citep{lu2021}. PinnDE is a more recent open-source Python library for solving differential equations with PINNs and deep operator networks \citep{matthews2024}. Zhang and co-authors review the limitations of PINNs for PDEs and name three directions for future work: analysing ill-conditioning, enforcing temporal causality, and combining PINNs with classical numerical methods \citep{zhang2026}.
+
+\textbf{Applications to ODEs and heat conduction.} Emmert-Streib and co-authors give a practical guide to implementing PINNs for systems of ordinary differential equations, covering both the forward problem and the estimation of unknown parameters, with two case studies from biology \citep{emmertstreib2026}. For heat conduction, Kalyan and Natarajan train a PINN on a transient problem with a moving heat source, split the time domain into short intervals, and report good agreement with a finite element solution \citep{kalyan2025}. Alipour Bonab and co-authors use a PINN for the transient temperature of superconducting tapes after a heat pulse and report close agreement with analytical and finite element results \citep{alipourbonab2025}. These studies validate PINNs against a reference solution, but they do not repeat the comparison across solver settings or with noisy sparse data, which is the gap this study addresses.
+
+\textbf{Training difficulties.} Krishnapriyan and co-authors show that PINNs that work on simple problems can fail on slightly more complex ones, including problems with convection, reaction and diffusion operators, and they attribute the failures to a loss landscape that is hard to optimise rather than to limited network expressivity. They propose curriculum regularisation and sequence-to-sequence training as remedies \citep{krishnapriyan2021}. Wang, Teng and Perdikaris identify an imbalance between the back-propagated gradients of different loss terms and propose a learning-rate annealing scheme that balances them \citep{wang2021}. Wang, Yu and Perdikaris analyse the training dynamics through the neural tangent kernel and find that the loss components converge at very different rates \citep{wang2022}. These studies motivate the failure counts reported here.
+
+\textbf{Comparison with classical methods.} Grossmann and co-authors compare PINNs with the finite element method on Poisson problems in one to three dimensions, an Allen--Cahn equation and Schrödinger equations. In terms of solution time and accuracy, the PINNs did not outperform the finite element method in their study, although in some experiments they evaluated the solved PDE faster \citep{grossmann2024}. Dzimah and co-authors benchmark MLP-based PINNs against Kolmogorov--Arnold-network variants on ODE and PDE test cases with matched parameter budgets \citep{dzimah2026}. The present study is smaller in scope but adds an ODE, a data-assimilation test with noisy sensors, and a direct comparison of activation functions.
+
+\textbf{Position of this study.} The study is not meant to introduce a new PINN variant. Its purpose is a small, fully reproducible comparison between a standard PINN and standard classical solvers on two problems with known answers, with attention to the three questions in Section 1. Running every method on the same problem, the same reference and the same error measure makes the comparison easy to audit and to repeat.
+
+\hypertarget{problems-and-methods}{%
+\section{Problems and methods}\label{problems-and-methods}}
+
+\hypertarget{damped-projectile-ode}{%
+\subsection{Damped projectile (ODE)}\label{damped-projectile-ode}}
+
+The state of a projectile launched from the origin is \((x, y, v_x, v_y)\). With quadratic air drag it obeys
+
+\[ \dot{x} = v_x, \qquad \dot{y} = v_y, \qquad \dot{v}_x = -k\,\lvert v\rvert\, v_x, \qquad \dot{v}_y = -g - k\,\lvert v\rvert\, v_y , \]
+
+where \(\lvert v\rvert = \sqrt{v_x^2 + v_y^2}\). The parameters are \(g = 9.81\ \mathrm{m\,s^{-2}}\) and \(k = 0.01\ \mathrm{m^{-1}}\) for the drag coefficient per unit mass. The launch speed is \(v_0 = 30\ \mathrm{m\,s^{-1}}\) at an angle of \(45^\circ\), and the solution is computed for \(0 \le t \le T = 2.5\ \mathrm{s}\), during which the projectile stays above the ground.
+
+Before training, the variables are made dimensionless with \(\hat{t} = t/T\), \((\hat{x}, \hat{y}) = (x, y)/L\) and \((\hat{v}_x, \hat{v}_y) = (v_x, v_y)/v_0\), where \(L = v_0 T = 75\ \mathrm{m}\). The equations keep the same form, with \(\dot{\hat{v}}_x = -\kappa\,\lvert\hat{v}\rvert\,\hat{v}_x\) and \(\dot{\hat{v}}_y = -\gamma - \kappa\,\lvert\hat{v}\rvert\,\hat{v}_y\), where the dimensionless drag number is \(\kappa = k v_0 T = 0.75\) and the dimensionless gravity number is \(\gamma = gT/v_0 = 0.8175\). The reference solution is computed with SciPy's DOP853 integrator \citep{virtanen2020} at a relative and absolute tolerance of \(10^{-12}\) and sampled at 201 equally spaced times.
+
+\hypertarget{transient-heat-conduction-pde}{%
+\subsection{Transient heat conduction (PDE)}\label{transient-heat-conduction-pde}}
+
+In dimensionless form the temperature \(u(x,t)\) in a rod of unit length satisfies
+
+\[ u_t = u_{xx}, \qquad 0 < x < 1, \quad 0 < t \le 0.2 , \]
+
+with both ends held at zero, \(u(0,t) = u(1,t) = 0\), and the initial profile \(u(x,0) = \sin(\pi x) + 0.5\sin(3\pi x)\). The exact solution is
+
+\[ u(x,t) = e^{-\pi^2 t}\sin(\pi x) + 0.5\,e^{-9\pi^2 t}\sin(3\pi x). \]
+
+For a physical rod of length \(L_r\) and thermal diffusivity \(D\), the dimensionless variables are \(x = X/L_r\) and \(t = D\tau/L_r^2\), where \(X\) and \(\tau\) are position and time in physical units. All errors are measured against this exact solution on a grid of 101 equally spaced positions and 101 equally spaced times.
+
+\hypertarget{classical-solvers-1}{%
+\subsection{Classical solvers}\label{classical-solvers-1}}
+
+For the projectile, RK4 is implemented from scratch with a fixed step of \(h = T/n\), using \(n = 5\), \(10\), \(20\), \(40\), \(100\) and \(200\) steps. SciPy's adaptive RK45 is run with relative tolerance \(10^{-3}\), \(10^{-6}\) and \(10^{-9}\), and with the absolute tolerance set to \(10^{-3}\) times the relative tolerance.
+
+For the heat equation, FTCS and Crank--Nicolson are implemented from scratch for grids of \(n_x = 11\), \(21\), \(51\) and \(101\) nodes. FTCS uses a time step that keeps \(r \le 0.2\) on every grid, so the stability condition is always satisfied and the error reflects the spatial resolution. Crank--Nicolson uses \(\Delta t = 0.1\,\Delta x\), reduced if necessary so that it is never larger than \(T/100\), the spacing of the stored time snapshots, and solves each tridiagonal system with SciPy's banded solver.
+
+\hypertarget{physics-informed-networks}{%
+\subsection{Physics-informed networks}\label{physics-informed-networks}}
+
+Every network is a fully connected network with Xavier (Glorot) initialisation \citep{glorot2010}, zero biases and a gain matched to the activation. The projectile network maps \(\hat{t}\) to the four scaled state variables and has 4 hidden layers of 32 neurons. The heat network maps \((x, \hat{t})\) to \(u\) and has 4 hidden layers of 50 neurons. The default activation is \(\tanh\). Networks are implemented in PyTorch \citep{paszke2019} and trained in single precision.
+
+\emph{Projectile loss.} With \(N_r = 200\) equally spaced collocation times, the residual loss is the mean squared residual of the four scaled equations. The initial-condition loss is the squared error of the full scaled initial state, which includes the launch velocity. The total loss is \(\mathcal{L} = \mathcal{L}_r + 10\,\mathcal{L}_{ic}\), plus a data term of weight 1 when sensor data are used.
+
+\emph{Heat loss.} After scaling time to \(\hat{t} = t/T\) the equation becomes \(u_{\hat{t}} = c\,u_{xx}\) with \(c = \alpha T = 0.2\). The residual is evaluated at \(N_r = 2000\) collocation points drawn from a Latin hypercube in \((x, \hat{t})\), with the derivatives \(u_{\hat t}\) and \(u_{xx}\) obtained by automatic differentiation. The initial condition is imposed at 100 equally spaced values of \(x\), and the boundary conditions at 100 times on each end. The total loss is \(\mathcal{L} = \mathcal{L}_r + 10\,\mathcal{L}_{ic} + 10\,\mathcal{L}_{bc}\), plus a data term of weight 1 when sensor data are used.
+
+\emph{Optimisation.} Training uses Adam \citep{kingma2015} with an initial learning rate of \(10^{-3}\) that decays exponentially to 5\% of its initial value over the Adam phase, followed by L-BFGS \citep{liu1989} with a strong-Wolfe line search and a history of 50 steps. The L-BFGS result is kept only if it lowers the loss. The full profile uses 10 000 Adam iterations and up to 1 000 L-BFGS iterations for the projectile, and 8 000 and 1 000 for the heat problem. Adam provides robust early progress, and L-BFGS refines the solution once the loss is smooth.
+
+\hypertarget{noisy-sparse-data-experiment}{%
+\subsection{Noisy sparse-data experiment}\label{noisy-sparse-data-experiment}}
+
+To test robustness, each method receives sparse and noisy measurements instead of an exact specification of the problem.
+
+For the projectile, 10 sensors report the position \((x, y)\) at equally spaced times between \(0.05\,T\) and \(T\). For the heat problem, 5 sensors at \(x = 0.2\), \(0.35\), \(0.5\), \(0.65\) and \(0.8\) each report the temperature at 8 equally spaced times between \(0.1\,T\) and \(T\), giving 40 measurements. Zero-mean Gaussian noise is added with a standard deviation equal to 0\%, 5\% or 10\% of the standard deviation of the clean sensor signal. For the projectile the noise level is set separately for the \(x\) and \(y\) signals. Each noise level is repeated with different random draws of the noise, 10 for the projectile and 5 for the heat problem, and the network initialisation changes with each draw.
+
+Four kinds of method are compared. The \emph{PINN} is trained on the equation, the initial and boundary conditions, and the sensor data. The \emph{data-only network} has the same architecture and training schedule but no equation residual. For the projectile it receives the sensor data plus the known launch position at \(t = 0\), and for the heat problem it receives the sensor data and the same initial and boundary condition terms as the PINN. The \emph{interpolation} baselines are a cubic spline through the noisy projectile points and the launch point, and a bicubic spline on the tensor grid of the heat sensors extended with the exact initial and boundary values. For the projectile a \emph{degree-4 polynomial} least-squares fit is added as a regression baseline. All methods are scored on the full evaluation grid against the exact or reference solution, not against the noisy data.
+
+\hypertarget{hyper-parameter-study}{%
+\subsection{Hyper-parameter study}\label{hyper-parameter-study}}
+
+On the clean problems, networks are trained with 2, 4 and 6 hidden layers; with \(\tanh\) and ReLU activations; and with collocation counts of 50, 100, 200 and 500 (projectile) or 500, 1 000, 2 000 and 5 000 (heat). The width stays at 32 for the projectile and 50 for the heat problem. Every combination is trained with 3 random seeds. A run is counted as failed when its relative \(L^2\) error exceeds 5\% or is not a finite number.
+
+\hypertarget{error-measures-and-timing}{%
+\subsection{Error measures and timing}\label{error-measures-and-timing}}
+
+Accuracy is reported as the mean squared error and the relative \(L^2\) error,
+
+\[ \mathrm{MSE} = \frac{1}{n}\sum_{i=1}^{n}\left(\hat{u}_i - u_i\right)^2, \qquad \varepsilon_2 = \frac{\lVert \hat{u} - u\rVert_2}{\lVert u\rVert_2}, \]
+
+where \(\hat{u}\) is the computed solution, \(u\) the reference solution and \(n\) the number of evaluation points. For the projectile the error is computed for the position \((x, y)\), and the MSE is in \(\mathrm{m^2}\). For the heat problem it is computed on the \(101\times101\) space--time grid, and the classical solvers are compared with the exact solution at their own grid nodes.
+
+For the classical solvers, the reported time is the median wall-clock time of repeated solves after a warm-up. For the PINN, the training time is the wall-clock time of the whole training run. In the clean-problem and hyper-parameter runs this includes the periodic error evaluations used to draw convergence curves. The inference time is the median time of a forward pass over the evaluation grid. All timings use a single CPU thread.
+
+\hypertarget{software-and-reproducibility}{%
+\subsection{Software and reproducibility}\label{software-and-reproducibility}}
+
+All code is written in Python with PyTorch \citep{paszke2019}, NumPy and SciPy \citep{virtanen2020}. The experiments are run by one script with three profiles, and every random draw is controlled by a seed. The results reported here come from the \texttt{full} profile on a Google Colab CPU runtime. The runtime used PyTorch 2.14.1 (CPU build, no GPU) and Python 3.13.18, on the platform reported as \texttt{Linux-6.6.159+-x86\_64-with-glibc2.39}, with one CPU thread. The run record does not store the processor model. The code, notebooks and raw results are available as described in the data availability statement.
+
+\hypertarget{results}{%
+\section{Results}\label{results}}
+
+All results come from the \texttt{full} profile described in Section 4. Errors are relative \(L^2\) errors unless stated otherwise, and all times are wall-clock times on one CPU thread.
+
+\hypertarget{clean-forward-problems}{%
+\subsection{Clean forward problems}\label{clean-forward-problems}}
+
+\emph{Projectile.} The classical solvers reach high accuracy in milliseconds (Table 1 and Figure 2). RK4 with five steps gives a relative error of \(4.4\times10^{-5}\) in 0.17 ms, and with 200 steps \(1.4\times10^{-11}\). SciPy's adaptive RK45 gives \(3.6\times10^{-5}\) at a tolerance of \(10^{-3}\). The PINN, trained for 58.8 s on average (range 55.8 to 66.9 s), reaches a mean error of \(3.8\times10^{-4}\) (range \(1.1\times10^{-4}\) to \(7.0\times10^{-4}\) over five seeds). Even the cheapest classical settings are therefore more accurate than the PINN: RK4 with five steps has an error 9 times smaller and takes about 350,000 times less time. Figure 4 shows the trajectory of the PINN run with the lowest error (\(1.1\times10^{-4}\)) beside the reference and RK4 with ten steps. In that run the PINN position error stays below \(5.5\times10^{-3}\) m over the 2.5 s of flight, while the RK4 error with ten steps stays below \(9.8\times10^{-5}\) m after the first step.
+
+\Needspace{24\baselineskip}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2571}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1429}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1810}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2762}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1429}}@{}}
+\caption{Projectile, clean problem: accuracy and computation time. The PINN time is training time.}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Setting
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+MSE (m²)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Rel. \(L^2\) error
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Time (s)
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Setting
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+MSE (m²)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Rel. \(L^2\) error
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Time (s)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+RK4 (fixed step) & 5 steps & \(8.01\times10^{-7}\) & \(4.36\times10^{-5}\) & \(1.66\times10^{-4}\) \\
+RK4 (fixed step) & 10 steps & \(2.60\times10^{-9}\) & \(2.50\times10^{-6}\) & \(3.22\times10^{-4}\) \\
+RK4 (fixed step) & 20 steps & \(9.12\times10^{-12}\) & \(1.49\times10^{-7}\) & \(6.27\times10^{-4}\) \\
+RK4 (fixed step) & 40 steps & \(3.36\times10^{-14}\) & \(9.06\times10^{-9}\) & \(1.23\times10^{-3}\) \\
+RK4 (fixed step) & 100 steps & \(2.13\times10^{-17}\) & \(2.28\times10^{-10}\) & \(3.09\times10^{-3}\) \\
+RK4 (fixed step) & 200 steps & \(8.21\times10^{-20}\) & \(1.42\times10^{-11}\) & \(6.22\times10^{-3}\) \\
+SciPy RK45 (adaptive) & rtol=0.001 & \(5.41\times10^{-7}\) & \(3.64\times10^{-5}\) & \(1.06\times10^{-3}\) \\
+SciPy RK45 (adaptive) & rtol=1e-06 & \(7.45\times10^{-12}\) & \(1.35\times10^{-7}\) & \(1.64\times10^{-3}\) \\
+SciPy RK45 (adaptive) & rtol=1e-09 & \(1.96\times10^{-17}\) & \(2.19\times10^{-10}\) & \(3.97\times10^{-3}\) \\
+PINN (mean ± SD, 5 seeds) & default network & \(8.19\times10^{-5}\) & \(3.76\times10^{-4}\) ± \(2.72\times10^{-4}\) & 58.8 \\
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\textwidth,height=\textheight]{figures/fig_proj_acc_time.png}
+\caption{Projectile: relative error against the time needed to obtain the solution, on logarithmic axes. Each blue point is one PINN seed (training time); the classical solvers are shown for each step count or tolerance.}
+\end{figure}
+
+\emph{Heat equation.} The picture is similar (Table 2 and Figure 3). FTCS reaches \(4.9\times10^{-4}\) on 21 nodes in 1.8 ms, \(7.9\times10^{-5}\) on 51 nodes and \(2.0\times10^{-5}\) on 101 nodes, and Crank--Nicolson reaches \(1.8\times10^{-4}\) and \(4.6\times10^{-5}\) on 51 and 101 nodes. The PINN has a mean error of \(4.5\times10^{-4}\) (range \(3.3\times10^{-4}\) to \(6.9\times10^{-4}\)) after 170.8 s of training (range 165.4 to 174.9 s). This is close to FTCS on 21 nodes (\(4.9\times10^{-4}\), which took 96,000 times less time) and better than FTCS on 11 nodes (\(1.9\times10^{-3}\)) and than Crank--Nicolson on 11 and 21 nodes (\(9.9\times10^{-3}\) and \(2.2\times10^{-3}\)). It is worse than both schemes on 51 and 101 nodes. Figure 5 shows that the PINN field cannot be told apart from the exact solution by eye; the largest absolute error in the plotted run is \(1.1\times10^{-3}\), at \(x = 1\) and early times.
+
+Evaluating a trained network is cheap. A forward pass over the evaluation grid takes 0.22 ms for the projectile and 10.6 ms for the heat problem, but this does not offset a training time of one to three minutes when a classical solution takes milliseconds.
+
+\Needspace{23\baselineskip}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2571}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1429}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1810}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2762}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1429}}@{}}
+\caption{Heat equation, clean problem: accuracy and computation time. The PINN time is training time.}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Setting
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+MSE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Rel. \(L^2\) error
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Time (s)
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Setting
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+MSE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Rel. \(L^2\) error
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Time (s)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+FDM explicit (FTCS) & nx=11 & \(4.31\times10^{-7}\) & \(1.91\times10^{-3}\) & \(6.23\times10^{-4}\) \\
+FDM explicit (FTCS) & nx=21 & \(2.99\times10^{-8}\) & \(4.92\times10^{-4}\) & \(1.78\times10^{-3}\) \\
+FDM explicit (FTCS) & nx=51 & \(7.98\times10^{-10}\) & \(7.92\times10^{-5}\) & \(1.20\times10^{-2}\) \\
+FDM explicit (FTCS) & nx=101 & \(5.05\times10^{-11}\) & \(1.98\times10^{-5}\) & \(4.48\times10^{-2}\) \\
+FDM Crank-Nicolson & nx=11 & \(1.15\times10^{-5}\) & \(9.87\times10^{-3}\) & \(2.67\times10^{-3}\) \\
+FDM Crank-Nicolson & nx=21 & \(6.13\times10^{-7}\) & \(2.23\times10^{-3}\) & \(2.94\times10^{-3}\) \\
+FDM Crank-Nicolson & nx=51 & \(4.29\times10^{-9}\) & \(1.84\times10^{-4}\) & \(2.95\times10^{-3}\) \\
+FDM Crank-Nicolson & nx=101 & \(2.70\times10^{-10}\) & \(4.59\times10^{-5}\) & \(8.13\times10^{-3}\) \\
+PINN (mean ± SD, 5 seeds) & default network & \(2.80\times10^{-8}\) & \(4.50\times10^{-4}\) ± \(1.38\times10^{-4}\) & 170.8 \\
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\textwidth,height=\textheight]{figures/fig_heat_acc_time.png}
+\caption{Heat equation: relative error against the time needed to obtain the solution, on logarithmic axes. Each blue point is one PINN seed (training time).}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth,height=\textheight]{figures/fig_proj_traj.png}
+\caption{Projectile, clean problem. Left: reference trajectory, PINN (the best of five seeds) and RK4 with ten steps. Right: position error over time on a logarithmic axis.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1\textwidth,height=\textheight]{figures/fig_heat_fields.png}
+\caption{Heat equation, clean problem. The exact solution, one PINN run (relative error \(4.1\times10^{-4}\)), and the absolute difference between them.}
+\end{figure}
+
+\hypertarget{noisy-sparse-data}{%
+\subsection{Noisy sparse data}\label{noisy-sparse-data}}
+
+\emph{Projectile.} With exact sensor readings the cubic spline is the most accurate method (\(2.6\times10^{-6}\)), followed by the polynomial fit (\(1.4\times10^{-4}\)), the PINN (\(4.3\times10^{-4}\)) and the data-only network (\(1.6\times10^{-3}\)). Noise reverses this order (Table 3 and Figure 6). At 5\% noise the PINN error is \(3.1\times10^{-3}\), against \(1.2\times10^{-2}\) for the best baseline, the polynomial fit. At 10\% noise it is \(9.1\times10^{-3}\), against \(3.3\times10^{-2}\). The PINN had a lower error than every baseline in all 10 noise draws at both noise levels. The spline is the most sensitive to noise, going from \(2.6\times10^{-6}\) to \(2.0\times10^{-2}\) and \(4.9\times10^{-2}\). Figure 8 shows one 10\% noise draw: the spline and the data-only network follow the noisy readings, while the PINN stays close to the true trajectory.
+
+\Needspace{28\baselineskip}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.0918}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.3571}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.4592}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.0918}}@{}}
+\caption{Projectile with sparse noisy sensors: relative \(L^2\) error of the position, mean ± SD over noise draws.}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Noise
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Rel. \(L^2\) error
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Runs
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Noise
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Rel. \(L^2\) error
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Runs
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+0\% & PINN (physics + data) & \(4.28\times10^{-4}\) ± \(2.63\times10^{-4}\) & 10 \\
+0\% & NN regression (data only) & \(1.62\times10^{-3}\) ± \(7.48\times10^{-4}\) & 10 \\
+0\% & Cubic spline interpolation & \(2.58\times10^{-6}\) ± \(0\) & 10 \\
+0\% & Polynomial regression (deg 4) & \(1.44\times10^{-4}\) ± \(0\) & 10 \\
+5\% & PINN (physics + data) & \(3.14\times10^{-3}\) ± \(1.12\times10^{-3}\) & 10 \\
+5\% & NN regression (data only) & \(1.34\times10^{-2}\) ± \(3.79\times10^{-3}\) & 10 \\
+5\% & Cubic spline interpolation & \(2.00\times10^{-2}\) ± \(5.52\times10^{-3}\) & 10 \\
+5\% & Polynomial regression (deg 4) & \(1.22\times10^{-2}\) ± \(3.44\times10^{-3}\) & 10 \\
+10\% & PINN (physics + data) & \(9.05\times10^{-3}\) ± \(3.78\times10^{-3}\) & 10 \\
+10\% & NN regression (data only) & \(4.05\times10^{-2}\) ± \(1.16\times10^{-2}\) & 10 \\
+10\% & Cubic spline interpolation & \(4.90\times10^{-2}\) ± \(9.41\times10^{-3}\) & 10 \\
+10\% & Polynomial regression (deg 4) & \(3.34\times10^{-2}\) ± \(1.38\times10^{-2}\) & 10 \\
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\textwidth,height=\textheight]{figures/fig_proj_noise.png}
+\caption{Projectile: error against sensor noise, on a logarithmic axis. Points are means over ten noise draws and bars show one standard deviation.}
+\end{figure}
+
+\emph{Heat equation.} The heat sensors give only 40 readings, and both baselines are inaccurate even without noise: the bicubic interpolation has an error of \(3.4\times10^{-2}\) and the data-only network \(5.0\times10^{-2}\) (Table 4 and Figure 7). The PINN error is \(1.3\times10^{-3}\), \(1.4\times10^{-3}\) and \(1.9\times10^{-3}\) at 0\%, 5\% and 10\% noise. At 5\% and 10\% noise the best baseline has an error of \(4.1\times10^{-2}\) and \(5.4\times10^{-2}\), about 30 and 29 times the PINN error, and the PINN was better in all 5 noise draws at both levels. Figure 9 shows the temperature profile at one time for a 10\% noise draw.
+
+\Needspace{23\baselineskip}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.0918}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.3571}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.4592}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.0918}}@{}}
+\caption{Heat equation with sparse noisy sensors: relative \(L^2\) error, mean ± SD over noise draws.}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Noise
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Rel. \(L^2\) error
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Runs
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Noise
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Rel. \(L^2\) error
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Runs
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+0\% & PINN (physics + data) & \(1.30\times10^{-3}\) ± \(1.11\times10^{-3}\) & 5 \\
+0\% & NN regression (data only) & \(5.01\times10^{-2}\) ± \(1.54\times10^{-2}\) & 5 \\
+0\% & Bicubic interpolation & \(3.41\times10^{-2}\) ± \(0\) & 5 \\
+5\% & PINN (physics + data) & \(1.37\times10^{-3}\) ± \(6.46\times10^{-4}\) & 5 \\
+5\% & NN regression (data only) & \(5.28\times10^{-2}\) ± \(1.35\times10^{-2}\) & 5 \\
+5\% & Bicubic interpolation & \(4.14\times10^{-2}\) ± \(3.58\times10^{-3}\) & 5 \\
+10\% & PINN (physics + data) & \(1.89\times10^{-3}\) ± \(7.51\times10^{-4}\) & 5 \\
+10\% & NN regression (data only) & \(5.45\times10^{-2}\) ± \(9.32\times10^{-3}\) & 5 \\
+10\% & Bicubic interpolation & \(5.69\times10^{-2}\) ± \(3.02\times10^{-3}\) & 5 \\
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\textwidth,height=\textheight]{figures/fig_heat_noise.png}
+\caption{Heat equation: error against sensor noise, on a logarithmic axis. Points are means over five noise draws and bars show one standard deviation.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.7\textwidth,height=\textheight]{figures/fig_proj_fit.png}
+\caption{Projectile: reconstruction of the trajectory from ten position sensors with 10\% noise, for one noise draw.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.7\textwidth,height=\textheight]{figures/fig_heat_fit.png}
+\caption{Heat equation: temperature profile at one time reconstructed from 40 sensor readings with 10\% noise, for one noise draw.}
+\end{figure}
+
+\hypertarget{hyper-parameter-study-1}{%
+\subsection{Hyper-parameter study}\label{hyper-parameter-study-1}}
+
+\emph{Projectile.} All 36 runs with \(\tanh\) succeeded. Their median error was \(2.7\times10^{-4}\) and the worst was \(6.4\times10^{-4}\) (Table 5 and Figure 10). The median error varied little between settings, from \(1.4\times10^{-4}\) (4 layers, 500 points) to \(3.8\times10^{-4}\) (6 layers, 50 points), a factor of 2.7. With ReLU, 4 of 36 runs failed, all of them with two layers and 200 or 500 collocation points (two of three seeds each), and the median error over all ReLU runs was \(6.2\times10^{-3}\).
+
+\Needspace{18\baselineskip}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1226}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0849}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1981}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1981}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1981}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1981}}@{}}
+\caption{Projectile, hyper-parameter study: median relative \(L^2\) error over three seeds, with the number of failed runs (error above 5\%) in brackets.}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Activation
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Layers
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+50 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+100 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+200 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+500 points
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Activation
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Layers
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+50 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+100 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+200 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+500 points
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+tanh & 2 & \(2.2\times10^{-4}\) (0/3) & \(2.9\times10^{-4}\) (0/3) & \(1.8\times10^{-4}\) (0/3) & \(1.7\times10^{-4}\) (0/3) \\
+tanh & 4 & \(3.3\times10^{-4}\) (0/3) & \(3.0\times10^{-4}\) (0/3) & \(1.6\times10^{-4}\) (0/3) & \(1.4\times10^{-4}\) (0/3) \\
+tanh & 6 & \(3.8\times10^{-4}\) (0/3) & \(3.5\times10^{-4}\) (0/3) & \(2.7\times10^{-4}\) (0/3) & \(3.6\times10^{-4}\) (0/3) \\
+relu & 2 & \(7.4\times10^{-3}\) (0/3) & \(2.4\times10^{-2}\) (0/3) & \(5.8\times10^{-2}\) (2/3) & \(5.5\times10^{-2}\) (2/3) \\
+relu & 4 & \(9.2\times10^{-3}\) (0/3) & \(4.9\times10^{-3}\) (0/3) & \(3.9\times10^{-3}\) (0/3) & \(2.8\times10^{-3}\) (0/3) \\
+relu & 6 & \(2.6\times10^{-3}\) (0/3) & \(4.9\times10^{-3}\) (0/3) & \(4.7\times10^{-3}\) (0/3) & \(4.0\times10^{-3}\) (0/3) \\
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1\textwidth,height=\textheight]{figures/fig_proj_hyper.png}
+\caption{Projectile: error against the number of collocation points for each depth and activation. Markers show the median over three seeds and the shaded band shows their range. The dashed line is the 5\% failure threshold.}
+\end{figure}
+
+\emph{Heat equation.} All 36 runs with ReLU failed, with errors between 1.06 and 1.53, and all 36 runs with \(\tanh\) succeeded (Table 6 and Figure 11). For \(\tanh\) the error fell as collocation points were added. With four layers the median error was \(2.9\times10^{-3}\) at 500 points, \(8.5\times10^{-4}\) at 1000, \(4.1\times10^{-4}\) at 2000 and \(3.8\times10^{-4}\) at 5000. The step from 2000 to 5000 points brought little gain (\(4.1\times10^{-4}\) to \(3.8\times10^{-4}\)) while the median training time rose from 168 s to 390 s. Four layers gave the lowest error at every collocation count, with two layers (\(2.7\times10^{-3}\) at 5000 points) and six layers (\(1.4\times10^{-3}\)) both higher at that count, so depth did not help monotonically. The best setting was 4 layers with 5000 points, with a median error of \(3.8\times10^{-4}\).
+
+Training time grew with depth and with the number of collocation points, from a median of 34 s to 95 s for the projectile and from 25 s to 496 s for the heat problem. The failed ReLU runs on the heat problem did not end with a large loss: their median final loss was \(8.2\times10^{-4}\), against \(2.0\times10^{-4}\) for \(\tanh\).
+
+\Needspace{18\baselineskip}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1226}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0849}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1981}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1981}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1981}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1981}}@{}}
+\caption{Heat equation, hyper-parameter study: median relative \(L^2\) error over three seeds, with the number of failed runs (error above 5\%) in brackets.}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Activation
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Layers
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+500 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+1000 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+2000 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+5000 points
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Activation
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Layers
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+500 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+1000 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+2000 points
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+5000 points
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+tanh & 2 & \(5.6\times10^{-3}\) (0/3) & \(2.9\times10^{-3}\) (0/3) & \(2.7\times10^{-3}\) (0/3) & \(2.7\times10^{-3}\) (0/3) \\
+tanh & 4 & \(2.9\times10^{-3}\) (0/3) & \(8.5\times10^{-4}\) (0/3) & \(4.1\times10^{-4}\) (0/3) & \(3.8\times10^{-4}\) (0/3) \\
+tanh & 6 & \(3.8\times10^{-3}\) (0/3) & \(2.2\times10^{-3}\) (0/3) & \(1.6\times10^{-3}\) (0/3) & \(1.4\times10^{-3}\) (0/3) \\
+relu & 2 & \(1.2\times10^{0}\) (3/3) & \(1.5\times10^{0}\) (3/3) & \(1.2\times10^{0}\) (3/3) & \(1.5\times10^{0}\) (3/3) \\
+relu & 4 & \(1.5\times10^{0}\) (3/3) & \(1.5\times10^{0}\) (3/3) & \(1.5\times10^{0}\) (3/3) & \(1.5\times10^{0}\) (3/3) \\
+relu & 6 & \(1.5\times10^{0}\) (3/3) & \(1.5\times10^{0}\) (3/3) & \(1.5\times10^{0}\) (3/3) & \(1.5\times10^{0}\) (3/3) \\
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1\textwidth,height=\textheight]{figures/fig_heat_hyper.png}
+\caption{Heat equation: error against the number of collocation points for each depth and activation. Markers show the median over three seeds and the shaded band shows their range. The dashed line is the 5\% failure threshold.}
+\end{figure}
+
+\hypertarget{training-convergence}{%
+\subsection{Training convergence}\label{training-convergence}}
+
+Figures 12 and 13 show the error of the default PINN against the training iteration for each of the five seeds. Across the five seeds the error first drops below 1\% after 200 to 1000 iterations for the projectile and after 1800 to 3000 iterations for the heat problem. At the end of the Adam phase the mean error was \(7.7\times10^{-4}\) for the projectile (range \(2.8\times10^{-4}\) to \(1.6\times10^{-3}\)) and \(2.7\times10^{-3}\) for the heat problem (range \(2.2\times10^{-3}\) to \(3.6\times10^{-3}\)). The L-BFGS phase lowered the error for all five heat seeds, to the range \(3.3\times10^{-4}\) to \(6.9\times10^{-4}\). For the projectile it lowered the error for two of five seeds, for example from \(1.6\times10^{-3}\) to \(1.1\times10^{-4}\) for seed 0, and left the other three unchanged; the L-BFGS result is kept only when it lowers the loss.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.7\textwidth,height=\textheight]{figures/fig_proj_conv.png}
+\caption{Projectile: relative error of the default PINN against the training iteration for five seeds. The last 1 000 iterations are L-BFGS.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.7\textwidth,height=\textheight]{figures/fig_heat_conv.png}
+\caption{Heat equation: relative error of the default PINN against the training iteration for five seeds. The last 1 000 iterations are L-BFGS.}
+\end{figure}
+
+\hypertarget{discussion}{%
+\section{Discussion}\label{discussion}}
+
+\textbf{Clean forward problems.} On both problems the classical solvers were the better tool. For the projectile, every classical setting tested was more accurate than the PINN, and the cheapest of them took 0.17 ms where the PINN needed about 59 s to reach a mean error of \(3.8\times10^{-4}\). For the heat equation the PINN matched an explicit finite-difference scheme on a 21-node grid and was more accurate than Crank--Nicolson on 11 and 21 nodes, but both schemes were more accurate on finer grids, and they took milliseconds where the PINN took about 171 s. These results agree in direction with the finite-element comparison of Grossmann and co-authors \citep{grossmann2024}, who found that PINNs did not outperform the classical method in accuracy or solution time on the problems they tested. On smooth, well-posed problems with a known equation and exact conditions, nothing in these data favours a PINN. The training times include periodic error evaluations and the classical solvers were written for clarity rather than speed, as noted in Section 7, so the ratios of times should be read as orders of magnitude, not as precise factors.
+
+\textbf{Noisy, sparse data.} The equation helped when the data were noisy or scarce. At 5\% and 10\% noise the PINN had a lower error than the data-only network and the interpolation baselines in every noise draw, against the best baseline at each noise level, by a factor of 3.9 at 5\% and 3.7 at 10\% noise for the projectile and 30 and 29 for the heat problem. The advantage was not universal. With exact projectile readings the cubic spline and the polynomial fit were more accurate than the PINN, so the value of the physical model depends on how much information the data already carry. The baselines also received less information than the PINN, which was given the equation and the full initial state including the launch velocity; the comparison shows what that knowledge is worth, not that the PINN is a better learner. The heat sensors sample the field at only 40 points, and the large errors of both baselines even at zero noise are consistent with that sparsity.
+
+\textbf{Design choices.} The activation function decided whether training succeeded. With \(\tanh\) no run failed on either problem. With ReLU every heat run failed, with errors above 1.06, and four projectile runs failed. A ReLU network is piecewise linear in its inputs, so its second derivative with respect to \(x\) is zero almost everywhere, and the heat residual then reduces to \(u_{\hat t}\) without its diffusion term. The projectile equations contain only first derivatives, which a ReLU network does provide, and ReLU mostly succeeded there. This is consistent with the heat failures, although the experiments here do not test the explanation directly. The failed heat runs ended with a median loss of \(8.2\times10^{-4}\), against \(2.0\times10^{-4}\) for the successful ones, so a small training loss did not indicate a correct solution. With \(\tanh\) and four layers, more collocation points reduced the heat error up to 2000 points and brought little gain beyond that, and depth helped up to four layers and not beyond. For the projectile, the number of collocation points and the depth changed the \(\tanh\) error by less than a factor of 3. The L-BFGS phase after Adam was important for the heat problem, where it lowered the error from about \(2.7\times10^{-3}\) to \(4.5\times10^{-4}\).
+
+\textbf{What the numbers do not show.} The conclusions apply to the two problems, the architectures and the training schedule used here, and the limits in Section 7 apply in full. In particular, the PINN was not tuned for each problem, so the accuracy it reaches here is not an upper bound.
+
+\hypertarget{limitations}{%
+\section{Limitations}\label{limitations}}
+
+The conclusions of this study should be read with the following limits in mind.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Two small problems.} One ODE with four state variables and one linear PDE in one space dimension were studied. The results do not automatically carry over to stiff systems, nonlinear PDEs, higher dimensions or irregular geometries, where the balance between PINNs and classical solvers may differ.
+\item
+  \textbf{Limited tuning of the PINN.} The architecture, loss weights, learning rate and training schedule were fixed in advance and were not tuned separately for each problem. A tuned PINN, or one using the remedies proposed in the literature \citep{krishnapriyan2021, wang2021}, could perform better than reported here.
+\item
+  \textbf{Hardware and timing.} All times were measured on a single CPU thread of one cloud machine. Timings depend on the hardware, on the software versions and on the implementation. RK4 and the finite-difference schemes were written in Python for transparency, whereas RK45 is a SciPy routine, so the times of the classical solvers include interpreter overhead and are not those of optimised compiled code. A GPU would change the PINN times in particular.
+\item
+  \textbf{Different knowledge given to the methods.} The PINN uses the governing equation and the complete initial state, including the launch velocity. The data-only network and the interpolation baselines receive only the measurements and the known launch position, because the velocity is not measured. This reflects the purpose of the comparison, which is to measure the value of the physical model, but it means that the baselines are given less information than the PINN.
+\item
+  \textbf{Noise model and sensor layout.} The noise is Gaussian, independent between sensors and set relative to the signal's standard deviation, and the sensor positions are fixed. Other noise types, correlated errors, or different layouts were not examined.
+\item
+  \textbf{Number of repetitions.} The numbers of random seeds and noise draws are modest. Standard deviations are reported so that differences smaller than the spread between runs are not read as meaningful.
+\item
+  \textbf{Failure criterion.} A run is counted as failed when its relative \(L^2\) error exceeds 5\%. This threshold is a convention chosen for this study, and the failure counts depend on it.
+\end{itemize}
+
+\hypertarget{conclusion}{%
+\section{Conclusion}\label{conclusion}}
+
+This study compared a PINN with Runge--Kutta and finite-difference solvers on a damped projectile and on one-dimensional heat conduction. On clean problems with a known equation, the classical solvers were faster and, at comparable cost, more accurate: the PINN reached mean relative errors of \(3.8\times10^{-4}\) and \(4.5\times10^{-4}\) after about one and three minutes of training, while classical solvers reached similar or better accuracy in milliseconds. With sparse sensor data containing 5\% or 10\% noise, the PINN was more accurate than a data-only network and than numerical interpolation in every noise draw, which shows the benefit of including the governing equation. The activation function determined whether training worked at all: \(\tanh\) networks succeeded in all runs, and ReLU networks failed on every heat run, a pattern that matches the zero second derivative of a ReLU network. For well-posed forward problems of this kind the classical solvers are the sensible default, and the PINN becomes attractive when the available information is a small set of noisy measurements and a trusted equation. Tuning the PINN, harder equations and other noise models remain to be studied.
+
+\hypertarget{data-and-code-availability}{%
+\section*{Data and code availability}\label{data-and-code-availability}}
+\addcontentsline{toc}{section}{Data and code availability}
+
+The code, the Jupyter notebooks that reproduce every experiment, and the raw result files are available at \url{https://github.com/kaatibyusuf/pinn-vs-numerical}.
+
+
+\bibliographystyle{ieeetr}
+\bibliography{refs}
+
+\end{document}

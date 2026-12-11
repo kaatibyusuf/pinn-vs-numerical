@@ -1,0 +1,11 @@
+# Limitations
+
+The conclusions of this study should be read with the following limits in mind.
+
+- **Two small problems.** One ODE with four state variables and one linear PDE in one space dimension were studied. The results do not automatically carry over to stiff systems, nonlinear PDEs, higher dimensions or irregular geometries, where the balance between PINNs and classical solvers may differ.
+- **Limited tuning of the PINN.** The architecture, loss weights, learning rate and training schedule were fixed in advance and were not tuned separately for each problem. A tuned PINN, or one using the remedies proposed in the literature [@krishnapriyan2021; @wang2021], could perform better than reported here.
+- **Hardware and timing.** All times were measured on a single CPU thread of one cloud machine. Timings depend on the hardware, on the software versions and on the implementation. RK4 and the finite-difference schemes were written in Python for transparency, whereas RK45 is a SciPy routine, so the times of the classical solvers include interpreter overhead and are not those of optimised compiled code. A GPU would change the PINN times in particular.
+- **Different knowledge given to the methods.** The PINN uses the governing equation and the complete initial state, including the launch velocity. The data-only network and the interpolation baselines receive only the measurements and the known launch position, because the velocity is not measured. This reflects the purpose of the comparison, which is to measure the value of the physical model, but it means that the baselines are given less information than the PINN.
+- **Noise model and sensor layout.** The noise is Gaussian, independent between sensors and set relative to the signal's standard deviation, and the sensor positions are fixed. Other noise types, correlated errors, or different layouts were not examined.
+- **Number of repetitions.** The numbers of random seeds and noise draws are modest. Standard deviations are reported so that differences smaller than the spread between runs are not read as meaningful.
+- **Failure criterion.** A run is counted as failed when its relative $L^2$ error exceeds 5%. This threshold is a convention chosen for this study, and the failure counts depend on it.

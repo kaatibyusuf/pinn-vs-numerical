@@ -1,0 +1,20 @@
+\begin{table}[t]
+\caption{Heat: relative $L_2$ error under sensor noise (mean $\pm$ SD over noise realisations).}
+\label{tab:noisy_heat}
+\centering\small
+\begin{tabular}{llrr}
+\toprule
+Noise & Method & Rel. $L_2$ error & Runs \\
+\midrule
+0\% & PINN (physics + data) & 0.0013 $\pm$ 0.0011 & 5 \\
+0\% & NN regression (data only) & 0.0501 $\pm$ 0.0154 & 5 \\
+0\% & Bicubic interpolation & 0.0341 $\pm$ 0.0000 & 5 \\
+5\% & PINN (physics + data) & 0.0014 $\pm$ 0.0006 & 5 \\
+5\% & NN regression (data only) & 0.0528 $\pm$ 0.0135 & 5 \\
+5\% & Bicubic interpolation & 0.0414 $\pm$ 0.0036 & 5 \\
+10\% & PINN (physics + data) & 0.0019 $\pm$ 0.0008 & 5 \\
+10\% & NN regression (data only) & 0.0545 $\pm$ 0.0093 & 5 \\
+10\% & Bicubic interpolation & 0.0569 $\pm$ 0.0030 & 5 \\
+\bottomrule
+\end{tabular}
+\end{table}

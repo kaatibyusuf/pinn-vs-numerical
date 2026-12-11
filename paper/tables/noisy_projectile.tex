@@ -1,0 +1,23 @@
+\begin{table}[t]
+\caption{Projectile: relative $L_2$ error under sensor noise (mean $\pm$ SD over noise realisations).}
+\label{tab:noisy_projectile}
+\centering\small
+\begin{tabular}{llrr}
+\toprule
+Noise & Method & Rel. $L_2$ error & Runs \\
+\midrule
+0\% & PINN (physics + data) & 0.0004 $\pm$ 0.0003 & 10 \\
+0\% & NN regression (data only) & 0.0016 $\pm$ 0.0007 & 10 \\
+0\% & Cubic spline interpolation & 0.0000 $\pm$ 0.0000 & 10 \\
+0\% & Polynomial regression (deg 4) & 0.0001 $\pm$ 0.0000 & 10 \\
+5\% & PINN (physics + data) & 0.0031 $\pm$ 0.0011 & 10 \\
+5\% & NN regression (data only) & 0.0134 $\pm$ 0.0038 & 10 \\
+5\% & Cubic spline interpolation & 0.0200 $\pm$ 0.0055 & 10 \\
+5\% & Polynomial regression (deg 4) & 0.0122 $\pm$ 0.0034 & 10 \\
+10\% & PINN (physics + data) & 0.0091 $\pm$ 0.0038 & 10 \\
+10\% & NN regression (data only) & 0.0405 $\pm$ 0.0116 & 10 \\
+10\% & Cubic spline interpolation & 0.0490 $\pm$ 0.0094 & 10 \\
+10\% & Polynomial regression (deg 4) & 0.0334 $\pm$ 0.0138 & 10 \\
+\bottomrule
+\end{tabular}
+\end{table}
