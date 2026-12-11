@@ -1,0 +1,9 @@
+torch>=2.1
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+matplotlib>=3.7
+pytest>=7.0      # tests
+nbformat>=5.9    # only to regenerate notebooks
+nbconvert>=7.0   # only to execute notebooks headless
+ipykernel>=6.0
